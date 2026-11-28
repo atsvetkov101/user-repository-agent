@@ -1,0 +1,63 @@
+# Журнал работ
+
+## 2026-11-28 — XML-репозиторий пользователей
+
+План: [`plans/02-xml-user-repository.md`](plans/02-xml-user-repository.md).
+
+- Добавлена зависимость `fast-xml-parser`.
+- В [`src/core/errors.ts`](src/core/errors.ts) добавлен `StorageError` с кодом `STORAGE_ERROR`.
+- Конфигурация расширена: `APP_USERS_FILE` (дефолт `data/users.xml`), путь разрешается относительно `APP_WORKSPACE_ROOT` и проверяется через `resolveInsideRoot`.
+- Реализован [`src/repositories/xmlUserRepository.ts`](src/repositories/xmlUserRepository.ts): чтение XML, валидация структуры, поиск, проверка дублей, атомарная запись через временный файл.
+- CLI переключён на `XmlUserRepository`; seed из `APP_SEED_USERS` стал идемпотентным (существующие email пропускаются).
+- Добавлены тесты [`tests/xmlUserRepository.test.ts`](tests/xmlUserRepository.test.ts): персистентность, экранирование спецсимволов, пустой и битый файл, дубликаты.
+- Тесты CLI изолированы временным каталогом; добавлены проверки сохранения между запусками и идемпотентного seed.
+- Обновлены `.env.example`, `.gitignore` (каталог `data/`), README (хранение данных, `APP_USERS_FILE`).
+- `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test` — без ошибок, 84 теста.
+
+## 2026-11-28 — каркас приложения (этап 1)
+
+План: [`plans/01-app-skeleton.md`](plans/01-app-skeleton.md).
+
+### Инициализация проекта
+- Создан `package.json`: ESM, `engines.node >= 24`, `bin` — `user-repository-agent`, скрипты `build`, `start`, `dev`, `typecheck`, `lint`, `lint:fix`, `format`, `format:check`, `test`, `test:watch`, `test:coverage`.
+- Установлены dev-зависимости через `corepack pnpm add -D`.
+- Версии зафиксированы: TypeScript 6.0.2 и ESLint 9.x, так как typescript-eslint 8.74 не поддерживает TypeScript 7.0 и ESLint 10.
+
+### Конфигурация сборки и качества
+- `tsconfig.json`: strict, NodeNext, ES2023, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `verbatimModuleSyntax`.
+- `tsconfig.build.json`: сборка в `dist/` с source maps.
+- `eslint.config.js`: flat config, `@eslint/js`, `typescript-eslint`, `eslint-config-prettier`, правило `no-console`.
+- `.prettierrc.json`, `.prettierignore`, `.gitignore`.
+- Prettier применяется только к коду и конфигам, markdown-файлы не переформатируются.
+- `vitest.config.ts`: окружение Node, покрытие v8.
+
+### Инфраструктурные модули
+- [`src/core/errors.ts`](src/core/errors.ts): `AppError` и наследники `ConfigError`, `CliUsageError`, `PathAccessError`, `ValidationError`, `UserNotFoundError`, `DuplicateUserError`, `UnexpectedError`, функция `isAppError`.
+- [`src/config/types.ts`](src/config/types.ts), [`src/config/config.ts`](src/config/config.ts): загрузка `APP_LOG_LEVEL`, `APP_LOG_FORMAT`, `APP_WORKSPACE_ROOT`, `APP_REQUEST_TIMEOUT_MS`, `APP_SEED_USERS` с дефолтами и валидацией.
+- [`src/core/logger.ts`](src/core/logger.ts): уровни логирования, форматы `text`/`json`, маскирование полей с именами `token|key|secret|password`.
+- [`src/core/pathGuard.ts`](src/core/pathGuard.ts): `resolveInsideRoot` и `assertInsideRoot`, защита от выхода за корень.
+
+### Бизнес-логика пользователей
+- [`src/domain/user.ts`](src/domain/user.ts): модель `User`, `CreateUserInput`, нормализация и валидация.
+- [`src/domain/userRepository.ts`](src/domain/userRepository.ts): интерфейс `UserRepository`.
+- [`src/repositories/inMemoryUserRepository.ts`](src/repositories/inMemoryUserRepository.ts): реализация на `Map`, сохранение порядка добавления, запрет дублей по id и email.
+- [`src/services/userService.ts`](src/services/userService.ts): `listUsers`, `addUser`, `getUser`; внедряемые `idFactory` и `clock`.
+
+### CLI
+- [`src/cli/exitCodes.ts`](src/cli/exitCodes.ts): коды выхода 0/1/2.
+- [`src/cli/usage.ts`](src/cli/usage.ts), [`src/cli/render.ts`](src/cli/render.ts): справка и форматирование text/json.
+- [`src/cli/commands/usersList.ts`](src/cli/commands/usersList.ts), [`src/cli/commands/usersAdd.ts`](src/cli/commands/usersAdd.ts), [`src/cli/commands/usersShow.ts`](src/cli/commands/usersShow.ts).
+- [`src/cli/main.ts`](src/cli/main.ts): разбор аргументов, диспетчеризация, DI, обработка ошибок и кодов выхода.
+- [`src/cli/version.ts`](src/cli/version.ts): чтение версии из `package.json`.
+- [`src/index.ts`](src/index.ts): точка входа с shebang.
+
+### Тесты и проверки
+- 68 тестов в 8 файлах: конфигурация, ошибки, логгер, защита путей, репозиторий, сервис, CLI.
+- `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm build`, `pnpm test` — без ошибок.
+- Ручная проверка собранного CLI: `--version`, `--help`, `users list`, `users add`, `users show`, `--json`, `APP_SEED_USERS`.
+- Подтверждены коды выхода: 0 — успех, 1 — ошибка приложения и конфигурации, 2 — ошибка использования.
+
+### Документация
+- README обновлён: установка, команды, примеры работы, конфигурация, коды выхода, ограничения.
+- Создан `.env.example`.
+- Создан журнал промтов [`PROMTS.md`](PROMTS.md).

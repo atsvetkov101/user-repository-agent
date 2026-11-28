@@ -1,0 +1,9 @@
+dist/
+coverage/
+node_modules/
+pnpm-lock.yaml
+AGENTS.md
+PROMTS.md
+WORKLOG.md
+plans/
+README.md

@@ -18,7 +18,13 @@
 
 ##  Команды
 
-[ЗАПОЛНИТЬ]
+- Установка зависимостей: `pnpm install` (если pnpm не установлен — `corepack pnpm install`).
+- Сборка: `pnpm build`.
+- Запуск: `pnpm start` или `node dist/index.js`.
+- Проверка типов: `pnpm typecheck`.
+- Линт: `pnpm lint` (автоисправление — `pnpm lint:fix`).
+- Форматирование: `pnpm format` (проверка — `pnpm format:check`).
+- Тесты: `pnpm test` (наблюдение — `pnpm test:watch`, покрытие — `pnpm test:coverage`).
 
 
 ## Тестирование
