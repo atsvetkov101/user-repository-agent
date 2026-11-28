@@ -2,12 +2,16 @@ import { ConfigError, CliUsageError, DuplicateUserError, isAppError } from '../c
 import type { Logger } from '../core/logger.js';
 import { createLogger } from '../core/logger.js';
 import { loadConfig } from '../config/config.js';
-import type { SeedUser } from '../config/types.js';
+import type { AppConfig, SeedUser } from '../config/types.js';
+import type { LlmClient } from '../domain/llm.js';
+import { createLlmClient } from '../llm/createLlmClient.js';
 import { XmlUserRepository } from '../repositories/xmlUserRepository.js';
+import { ChatService } from '../services/chatService.js';
 import { UserService } from '../services/userService.js';
 import { EXIT_CODES } from './exitCodes.js';
 import type { ExitCode } from './exitCodes.js';
 import { buildUsage } from './usage.js';
+import { runAsk } from './commands/ask.js';
 import { runUsersAdd } from './commands/usersAdd.js';
 import { runUsersList } from './commands/usersList.js';
 import { runUsersShow } from './commands/usersShow.js';
@@ -18,6 +22,8 @@ export interface RunOptions {
   readonly env?: NodeJS.ProcessEnv;
   readonly stdout?: (text: string) => void;
   readonly stderr?: (text: string) => void;
+  readonly readStdin?: () => Promise<string>;
+  readonly llmClientFactory?: (config: AppConfig) => LlmClient;
 }
 
 interface CommandDeps {
@@ -25,9 +31,11 @@ interface CommandDeps {
   readonly logger: Logger;
   readonly write: (text: string) => void;
   readonly version: string;
+  readonly createLlmClient: () => LlmClient;
+  readonly readStdin: () => Promise<string>;
 }
 
-const VALUE_FLAGS = ['name', 'email'] as const;
+const VALUE_FLAGS = ['name', 'email', 'system'] as const;
 
 type ValueFlag = (typeof VALUE_FLAGS)[number];
 
@@ -57,11 +65,17 @@ export async function run(options: RunOptions): Promise<ExitCode> {
     const service = new UserService(repository);
     await seedUsers(service, config.seedUsers);
 
+    const llmClientFactory =
+      options.llmClientFactory ??
+      ((appConfig: AppConfig) => createLlmClient(appConfig.llm, appConfig.requestTimeoutMs));
+
     return await dispatch(options.argv, {
       service,
       logger,
       write: writeStdout,
       version: options.version,
+      createLlmClient: () => llmClientFactory(config),
+      readStdin: options.readStdin ?? readStdinText,
     });
   } catch (error) {
     const message = describeErrorMessage(error);
@@ -94,6 +108,10 @@ async function dispatch(argv: readonly string[], deps: CommandDeps): Promise<Exi
     return dispatchUsers(rest, deps);
   }
 
+  if (command === 'ask') {
+    return dispatchAsk(rest, deps);
+  }
+
   throw new CliUsageError(`Неизвестная команда: ${command}. Используйте --help.`, {
     context: { command },
   });
@@ -112,14 +130,14 @@ async function dispatchUsers(args: readonly string[], deps: CommandDeps): Promis
 
   switch (subcommand) {
     case 'list': {
-      assertOnlyFlags(parsed, [], subcommand);
+      assertOnlyFlags(parsed, [], `users ${subcommand}`);
       assertNoPositionals(parsed.positionals, subcommand);
       await runUsersList({ service: deps.service, write: deps.write, json: parsed.json });
       return EXIT_CODES.success;
     }
 
     case 'add': {
-      assertOnlyFlags(parsed, ['name', 'email'], subcommand);
+      assertOnlyFlags(parsed, ['name', 'email'], `users ${subcommand}`);
       assertNoPositionals(parsed.positionals, subcommand);
 
       const name = parsed.flags.get('name');
@@ -141,7 +159,7 @@ async function dispatchUsers(args: readonly string[], deps: CommandDeps): Promis
     }
 
     case 'show': {
-      assertOnlyFlags(parsed, [], subcommand);
+      assertOnlyFlags(parsed, [], `users ${subcommand}`);
       const id = parsed.positionals[0];
       if (id === undefined) {
         throw new CliUsageError('Для users show требуется идентификатор пользователя', {
@@ -161,11 +179,41 @@ async function dispatchUsers(args: readonly string[], deps: CommandDeps): Promis
   }
 }
 
+async function dispatchAsk(args: readonly string[], deps: CommandDeps): Promise<ExitCode> {
+  const parsed = parseArgs(args);
+  assertOnlyFlags(parsed, ['system'], 'ask');
+
+  const promptArgument = parsed.positionals.join(' ').trim();
+  const prompt = promptArgument.length > 0 ? promptArgument : (await deps.readStdin()).trim();
+
+  if (prompt.length === 0) {
+    throw new CliUsageError(
+      'Для ask требуется текст запроса: передайте его аргументом или через stdin',
+      { context: { command: 'ask' } },
+    );
+  }
+
+  const system = parsed.flags.get('system')?.trim();
+  const service = new ChatService({ client: deps.createLlmClient() });
+
+  await runAsk({
+    service,
+    write: deps.write,
+    json: parsed.json,
+    prompt,
+    system: system === undefined || system.length === 0 ? undefined : system,
+  });
+
+  return EXIT_CODES.success;
+}
+
 function parseArgs(args: readonly string[]): ParsedArgs {
   const positionals: string[] = [];
   const flags = new Map<string, string>();
   const booleanFlags = new Set<string>();
   let json = false;
+
+  let endOfFlags = false;
 
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -173,12 +221,17 @@ function parseArgs(args: readonly string[]): ParsedArgs {
       continue;
     }
 
-    if (arg === '--json') {
+    if (!endOfFlags && arg === '--') {
+      endOfFlags = true;
+      continue;
+    }
+
+    if (!endOfFlags && arg === '--json') {
       json = true;
       continue;
     }
 
-    if (arg.startsWith('--')) {
+    if (!endOfFlags && arg.startsWith('--')) {
       const [key, inlineValue] = splitFlag(arg);
       if (key.length === 0) {
         throw new CliUsageError('Некорректный флаг', { context: { flag: arg } });
@@ -208,7 +261,7 @@ function parseArgs(args: readonly string[]): ParsedArgs {
       continue;
     }
 
-    if (arg.startsWith('-')) {
+    if (!endOfFlags && arg.startsWith('-')) {
       throw new CliUsageError(`Неизвестный флаг: ${arg}. Используйте --help.`, {
         context: { flag: arg },
       });
@@ -235,22 +288,18 @@ function splitFlag(arg: string): readonly [string, string | undefined] {
   return [withoutPrefix.slice(0, separatorIndex), withoutPrefix.slice(separatorIndex + 1)];
 }
 
-function assertOnlyFlags(
-  parsed: ParsedArgs,
-  allowed: readonly ValueFlag[],
-  subcommand: string,
-): void {
+function assertOnlyFlags(parsed: ParsedArgs, allowed: readonly ValueFlag[], command: string): void {
   for (const key of parsed.flags.keys()) {
     if (!allowed.includes(key as ValueFlag)) {
-      throw new CliUsageError(`Неизвестный флаг --${key} для users ${subcommand}`, {
-        context: { flag: key, subcommand },
+      throw new CliUsageError(`Неизвестный флаг --${key} для ${command}`, {
+        context: { flag: key, command },
       });
     }
   }
 
   for (const key of parsed.booleanFlags) {
-    throw new CliUsageError(`Неизвестный флаг --${key} для users ${subcommand}`, {
-      context: { flag: key, subcommand },
+    throw new CliUsageError(`Неизвестный флаг --${key} для ${command}`, {
+      context: { flag: key, command },
     });
   }
 }
@@ -307,4 +356,18 @@ function describeErrorMessage(error: unknown): string {
   }
 
   return 'Неизвестная ошибка';
+}
+
+/** Читает stdin до EOF. В интерактивном терминале не блокирует выполнение. */
+async function readStdinText(): Promise<string> {
+  if (process.stdin.isTTY === true) {
+    return '';
+  }
+
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+
+  return Buffer.concat(chunks).toString('utf8');
 }

@@ -1,6 +1,9 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_LLM_MODEL,
+  DEFAULT_LLM_PROVIDER,
+  DEFAULT_LLM_TEMPERATURE,
   DEFAULT_LOG_FORMAT,
   DEFAULT_LOG_LEVEL,
   DEFAULT_REQUEST_TIMEOUT_MS,
@@ -19,6 +22,11 @@ describe('loadConfig', () => {
     expect(config.workspaceRoot).toBe(process.cwd());
     expect(config.usersFile).toBe(path.resolve(process.cwd(), DEFAULT_USERS_FILE));
     expect(config.seedUsers).toEqual([]);
+    expect(config.llm).toEqual({
+      provider: DEFAULT_LLM_PROVIDER,
+      model: DEFAULT_LLM_MODEL,
+      temperature: DEFAULT_LLM_TEMPERATURE,
+    });
   });
 
   it('разрешает APP_USERS_FILE относительно рабочего корня', () => {
@@ -89,4 +97,66 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ APP_SEED_USERS: '[{"name":"Иван"}]' })).toThrow(ConfigError);
     expect(() => loadConfig({ APP_SEED_USERS: '["Иван"]' })).toThrow(ConfigError);
   });
+
+  it('разбирает настройки LLM из окружения', () => {
+    const config = loadConfig({
+      APP_LLM_PROVIDER: 'OpenAI',
+      APP_LLM_MODEL: 'gpt-4o',
+      APP_LLM_API_KEY: 'secret-key',
+      APP_LLM_BASE_URL: 'https://example.com/v1',
+      APP_LLM_TEMPERATURE: '0.5',
+      APP_LLM_MAX_TOKENS: '1024',
+    });
+
+    expect(config.llm).toEqual({
+      provider: 'openai',
+      model: 'gpt-4o',
+      apiKey: 'secret-key',
+      baseUrl: 'https://example.com/v1',
+      temperature: 0.5,
+      maxTokens: 1024,
+    });
+  });
+
+  it('не требует APP_LLM_API_KEY при загрузке конфигурации', () => {
+    const config = loadConfig({});
+
+    expect(config.llm.apiKey).toBeUndefined();
+  });
+
+  it('игнорирует пустые значения LLM-переменных', () => {
+    const config = loadConfig({
+      APP_LLM_API_KEY: '   ',
+      APP_LLM_BASE_URL: '   ',
+      APP_LLM_MAX_TOKENS: '   ',
+      APP_LLM_TEMPERATURE: '   ',
+    });
+
+    expect(config.llm.apiKey).toBeUndefined();
+    expect(config.llm.baseUrl).toBeUndefined();
+    expect(config.llm.maxTokens).toBeUndefined();
+    expect(config.llm.temperature).toBe(DEFAULT_LLM_TEMPERATURE);
+  });
+
+  it('бросает ConfigError при недопустимом LLM-провайдере', () => {
+    expect(() => loadConfig({ APP_LLM_PROVIDER: 'anthropic' })).toThrow(ConfigError);
+  });
+
+  it.each(['abc', '-1', '3'])('бросает ConfigError при некорректной температуре %s', (value) => {
+    expect(() => loadConfig({ APP_LLM_TEMPERATURE: value })).toThrow(ConfigError);
+  });
+
+  it.each(['0', '-5', '1.5', 'abc'])(
+    'бросает ConfigError при некорректном лимите токенов %s',
+    (value) => {
+      expect(() => loadConfig({ APP_LLM_MAX_TOKENS: value })).toThrow(ConfigError);
+    },
+  );
+
+  it.each(['not-a-url', 'ftp://example.com'])(
+    'бросает ConfigError при некорректном APP_LLM_BASE_URL %s',
+    (value) => {
+      expect(() => loadConfig({ APP_LLM_BASE_URL: value })).toThrow(ConfigError);
+    },
+  );
 });

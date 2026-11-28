@@ -1,5 +1,21 @@
 # Журнал работ
 
+## 2026-11-28 — LangChain и CLI-запросы к LLM
+
+План: [`plans/03-llm-langchain-cli.md`](plans/03-llm-langchain-cli.md).
+
+- Добавлены зависимости `@langchain/core` и `@langchain/openai`; umbrella-пакет `langchain` не подключался.
+- В [`src/core/errors.ts`](src/core/errors.ts) добавлен `LlmError` с кодом `LLM_ERROR`.
+- Конфигурация расширена: `APP_LLM_PROVIDER`, `APP_LLM_MODEL`, `APP_LLM_API_KEY`, `APP_LLM_BASE_URL`, `APP_LLM_TEMPERATURE`, `APP_LLM_MAX_TOKENS`; ключ проверяется лениво, поэтому команды `users` работают без LLM-окружения.
+- Добавлен доменный порт [`src/domain/llm.ts`](src/domain/llm.ts) (`LlmClient`, `LlmMessage`).
+- Реализован адаптер [`src/llm/langChainLlmClient.ts`](src/llm/langChainLlmClient.ts): маппинг сообщений, извлечение текста из строки и content blocks, безопасный маппинг ошибок провайдера.
+- Реализована фабрика [`src/llm/createLlmClient.ts`](src/llm/createLlmClient.ts) на `ChatOpenAI` с поддержкой `baseURL`, таймаута из `APP_REQUEST_TIMEOUT_MS` и отключёнными ретраями.
+- Добавлен [`src/services/chatService.ts`](src/services/chatService.ts) с валидацией запроса и сборкой сообщений.
+- В CLI добавлена команда `ask` с флагами `--system`, `--json`, чтением промта из stdin и терминатором `--`; вывод пригоден для пайпов, ошибки идут в stderr.
+- Добавлены тесты: конфигурация LLM, `ChatService`, адаптер LangChain, фабрика и сквозные тесты `ask` без сетевых вызовов.
+- Обновлены `.env.example`, README (команда `ask`, конфигурация, безопасность, ограничения).
+- `pnpm typecheck`, `pnpm test` — без ошибок, 134 теста.
+
 ## 2026-11-28 — XML-репозиторий пользователей
 
 План: [`plans/02-xml-user-repository.md`](plans/02-xml-user-repository.md).

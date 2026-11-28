@@ -28,3 +28,8 @@ export function renderUserList(users: readonly User[]): string {
 export function renderJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
+
+/** Форматирует ответ LLM для текстового или JSON-вывода. */
+export function renderChatResponse(text: string, json: boolean): string {
+  return json ? renderJson({ text }) : text;
+}

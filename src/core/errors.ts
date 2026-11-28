@@ -11,6 +11,7 @@ export type AppErrorCode =
   | 'USER_NOT_FOUND'
   | 'DUPLICATE_USER'
   | 'STORAGE_ERROR'
+  | 'LLM_ERROR'
   | 'UNEXPECTED_ERROR';
 
 export type ErrorContext = Readonly<Record<string, unknown>>;
@@ -78,6 +79,13 @@ export class DuplicateUserError extends AppError {
 export class StorageError extends AppError {
   constructor(message: string, options: AppErrorOptions = {}) {
     super('STORAGE_ERROR', message, options);
+  }
+}
+
+/** Ошибка обращения к LLM-провайдеру или обработки его ответа. */
+export class LlmError extends AppError {
+  constructor(message: string, options: AppErrorOptions = {}) {
+    super('LLM_ERROR', message, options);
   }
 }
 

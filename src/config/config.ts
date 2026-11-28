@@ -1,16 +1,20 @@
 import path from 'node:path';
 import { ConfigError } from '../core/errors.js';
 import { resolveInsideRoot } from '../core/pathGuard.js';
-import type { AppConfig, LogFormat, LogLevel, SeedUser } from './types.js';
+import type { AppConfig, LlmConfig, LlmProvider, LogFormat, LogLevel, SeedUser } from './types.js';
 
 export const DEFAULT_LOG_LEVEL: LogLevel = 'info';
 export const DEFAULT_LOG_FORMAT: LogFormat = 'text';
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 export const DEFAULT_SEED_USERS: readonly SeedUser[] = [];
 export const DEFAULT_USERS_FILE = 'data/users.xml';
+export const DEFAULT_LLM_PROVIDER: LlmProvider = 'openai';
+export const DEFAULT_LLM_MODEL = 'gpt-4o-mini';
+export const DEFAULT_LLM_TEMPERATURE = 0.2;
 
 const LOG_LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
 const LOG_FORMATS: readonly LogFormat[] = ['text', 'json'];
+const LLM_PROVIDERS: readonly LlmProvider[] = ['openai'];
 
 /**
  * Собирает конфигурацию приложения из переменных окружения.
@@ -26,6 +30,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     usersFile: parseUsersFile(env.APP_USERS_FILE, workspaceRoot),
     requestTimeoutMs: parseRequestTimeout(env.APP_REQUEST_TIMEOUT_MS),
     seedUsers: parseSeedUsers(env.APP_SEED_USERS),
+    llm: parseLlmConfig(env),
   };
 }
 
@@ -74,6 +79,112 @@ function parseWorkspaceRoot(value: string | undefined): string {
 function parseUsersFile(value: string | undefined, workspaceRoot: string): string {
   const relativePath = isBlank(value) ? DEFAULT_USERS_FILE : value.trim();
   return resolveInsideRoot(workspaceRoot, relativePath);
+}
+
+/**
+ * Собирает настройки LLM. API-ключ здесь только читается: его наличие
+ * проверяется лениво при создании клиента, чтобы команды users работали
+ * без LLM-окружения.
+ */
+function parseLlmConfig(env: NodeJS.ProcessEnv): LlmConfig {
+  const apiKey = parseOptionalApiKey(env.APP_LLM_API_KEY);
+  const baseUrl = parseLlmBaseUrl(env.APP_LLM_BASE_URL);
+  const maxTokens = parseLlmMaxTokens(env.APP_LLM_MAX_TOKENS);
+
+  return {
+    provider: parseLlmProvider(env.APP_LLM_PROVIDER),
+    model: parseLlmModel(env.APP_LLM_MODEL),
+    temperature: parseLlmTemperature(env.APP_LLM_TEMPERATURE),
+    ...(apiKey === undefined ? {} : { apiKey }),
+    ...(baseUrl === undefined ? {} : { baseUrl }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+  };
+}
+
+function parseLlmProvider(value: string | undefined): LlmProvider {
+  if (isBlank(value)) {
+    return DEFAULT_LLM_PROVIDER;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (!isLlmProvider(normalized)) {
+    throw new ConfigError('Недопустимый LLM-провайдер', {
+      context: { variable: 'APP_LLM_PROVIDER', value },
+    });
+  }
+
+  return normalized;
+}
+
+function parseLlmModel(value: string | undefined): string {
+  if (isBlank(value)) {
+    return DEFAULT_LLM_MODEL;
+  }
+
+  return value.trim();
+}
+
+function parseOptionalApiKey(value: string | undefined): string | undefined {
+  if (isBlank(value)) {
+    return undefined;
+  }
+
+  return value.trim();
+}
+
+function parseLlmBaseUrl(value: string | undefined): string | undefined {
+  if (isBlank(value)) {
+    return undefined;
+  }
+
+  const trimmed = value.trim();
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch (cause) {
+    throw new ConfigError('APP_LLM_BASE_URL должен быть абсолютным URL', {
+      context: { variable: 'APP_LLM_BASE_URL', value },
+      cause,
+    });
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new ConfigError('APP_LLM_BASE_URL должен использовать протокол http или https', {
+      context: { variable: 'APP_LLM_BASE_URL', value },
+    });
+  }
+
+  return trimmed;
+}
+
+function parseLlmTemperature(value: string | undefined): number {
+  if (isBlank(value)) {
+    return DEFAULT_LLM_TEMPERATURE;
+  }
+
+  const parsed = Number(value.trim());
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) {
+    throw new ConfigError('Температура LLM должна быть числом от 0 до 2', {
+      context: { variable: 'APP_LLM_TEMPERATURE', value },
+    });
+  }
+
+  return parsed;
+}
+
+function parseLlmMaxTokens(value: string | undefined): number | undefined {
+  if (isBlank(value)) {
+    return undefined;
+  }
+
+  const parsed = Number(value.trim());
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new ConfigError('Лимит токенов должен быть целым числом больше нуля', {
+      context: { variable: 'APP_LLM_MAX_TOKENS', value },
+    });
+  }
+
+  return parsed;
 }
 
 function parseRequestTimeout(value: string | undefined): number {
@@ -135,6 +246,10 @@ function parseSeedUser(item: unknown, index: number): SeedUser {
   }
 
   return { name, email };
+}
+
+function isLlmProvider(value: string): value is LlmProvider {
+  return LLM_PROVIDERS.some((provider) => provider === value);
 }
 
 function isLogLevel(value: string): value is LogLevel {

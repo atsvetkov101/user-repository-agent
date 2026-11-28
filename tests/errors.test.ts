@@ -4,6 +4,7 @@ import {
   CliUsageError,
   ConfigError,
   DuplicateUserError,
+  LlmError,
   PathAccessError,
   UnexpectedError,
   UserNotFoundError,
@@ -37,6 +38,7 @@ describe('AppError', () => {
     [new ValidationError('validation'), 'VALIDATION_ERROR'],
     [new UserNotFoundError('not found'), 'USER_NOT_FOUND'],
     [new DuplicateUserError('duplicate'), 'DUPLICATE_USER'],
+    [new LlmError('llm'), 'LLM_ERROR'],
     [new UnexpectedError('unexpected'), 'UNEXPECTED_ERROR'],
   ])('назначает код %s', (error, expectedCode) => {
     expect(error.code).toBe(expectedCode);

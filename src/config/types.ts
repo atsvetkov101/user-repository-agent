@@ -4,6 +4,19 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 /** Форматы вывода логов. */
 export type LogFormat = 'text' | 'json';
 
+/** Поддерживаемые LLM-провайдеры. */
+export type LlmProvider = 'openai';
+
+/** Настройки LLM из переменных окружения. */
+export interface LlmConfig {
+  readonly provider: LlmProvider;
+  readonly model: string;
+  readonly apiKey?: string;
+  readonly baseUrl?: string;
+  readonly temperature: number;
+  readonly maxTokens?: number;
+}
+
 /** Пользователь, загружаемый в in-memory репозиторий при старте. */
 export interface SeedUser {
   readonly name: string;
@@ -18,4 +31,5 @@ export interface AppConfig {
   readonly usersFile: string;
   readonly requestTimeoutMs: number;
   readonly seedUsers: readonly SeedUser[];
+  readonly llm: LlmConfig;
 }
