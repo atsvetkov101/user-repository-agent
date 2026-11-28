@@ -1,5 +1,5 @@
-import { ValidationError } from '../core/errors.js';
-import type { LlmClient, LlmMessage } from '../domain/llm.js';
+import { LlmError, ValidationError } from '../core/errors.js';
+import type { LlmAnswer, LlmClient, LlmMessage, LlmTool, LlmToolClient } from '../domain/llm.js';
 
 export interface ChatServiceOptions {
   readonly client: LlmClient;
@@ -18,6 +18,28 @@ export class ChatService {
 
   /** Валидирует запрос, собирает сообщения и возвращает текст ответа. */
   async ask(prompt: string, systemPrompt?: string): Promise<string> {
+    const messages = this.buildMessages(prompt, systemPrompt);
+    return this.client.complete(messages);
+  }
+
+  /** Валидирует запрос и выполняет его с доступными инструментами. */
+  async askWithTools(
+    prompt: string,
+    tools: readonly LlmTool[],
+    systemPrompt?: string,
+  ): Promise<LlmAnswer> {
+    if (!isLlmToolClient(this.client)) {
+      throw new LlmError('LLM-клиент не поддерживает вызов инструментов', {
+        context: { reason: 'tools_not_supported' },
+      });
+    }
+
+    const messages = this.buildMessages(prompt, systemPrompt);
+    return this.client.completeWithTools(messages, tools);
+  }
+
+  /** Собирает системное и пользовательское сообщения, проверяя промт. */
+  private buildMessages(prompt: string, systemPrompt?: string): LlmMessage[] {
     const normalizedPrompt = prompt.trim();
     if (normalizedPrompt.length === 0) {
       throw new ValidationError('Текст запроса не может быть пустым');
@@ -32,8 +54,13 @@ export class ChatService {
 
     messages.push({ role: 'user', content: normalizedPrompt });
 
-    return this.client.complete(messages);
+    return messages;
   }
+}
+
+/** Проверяет, что клиент умеет вызывать инструменты. */
+function isLlmToolClient(client: LlmClient): client is LlmToolClient {
+  return typeof (client as Partial<LlmToolClient>).completeWithTools === 'function';
 }
 
 function normalizeOptional(value: string | undefined): string | undefined {

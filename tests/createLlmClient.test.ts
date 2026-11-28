@@ -7,6 +7,7 @@ const BASE_CONFIG: LlmConfig = {
   provider: 'openai',
   model: 'gpt-4o-mini',
   temperature: 0.2,
+  maxToolSteps: 4,
 };
 
 describe('buildChatOpenAiSettings', () => {
@@ -47,6 +48,7 @@ describe('createLlmClient', () => {
     const client = createLlmClient({ ...BASE_CONFIG, apiKey: 'secret' }, 1000);
 
     expect(typeof client.complete).toBe('function');
+    expect(typeof client.completeWithTools).toBe('function');
   });
 
   it('бросает ConfigError для неизвестного провайдера', () => {

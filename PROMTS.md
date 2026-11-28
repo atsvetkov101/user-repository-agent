@@ -2,6 +2,14 @@
 
 Формат: последние промты — сверху.
 
+## 2026-11-28 — launch.json для ask-debug
+
+> добавь в launch.json  конфигурацию для вызова corepack pnpm run ask-debug -- "Покажи пользователя Иван. Можешь сначала запросить весь список"
+
+## 2026-11-28 — users list/add/show как инструменты LLM
+
+> задача: подключить вызовы users list/users add/users show как tool к обработке сообщений llm через langchain
+
 ## 2026-11-28 — .env в скрипте ask
 
 > добавь в скрипт ask в package.json использование .env

@@ -1,5 +1,19 @@
 # Журнал работ
 
+## 2026-11-28 — инструменты users list/add/show для LLM
+
+План: [`plans/04-llm-user-tools.md`](plans/04-llm-user-tools.md).
+
+- Доменный порт [`src/domain/llm.ts`](src/domain/llm.ts) расширен: `LlmTool`, `LlmToolInvocation`, `LlmAnswer`, `LlmToolClient`.
+- Добавлены инструменты [`src/services/userTools.ts`](src/services/userTools.ts) поверх `UserService`: `users_list`, `users_add`, `users_show`, а также системный промт по умолчанию.
+- В [`src/llm/langChainLlmClient.ts`](src/llm/langChainLlmClient.ts) реализован цикл tool calling через `bindTools`, `tool_calls` и `ToolMessage`; ошибки инструментов возвращаются модели как текст.
+- Конфигурация расширена переменной `APP_LLM_MAX_TOOL_STEPS` (дефолт `4`), значение передаётся в адаптер через [`src/llm/createLlmClient.ts`](src/llm/createLlmClient.ts).
+- В [`src/services/chatService.ts`](src/services/chatService.ts) добавлен метод `askWithTools`; команда `ask` в [`src/cli/main.ts`](src/cli/main.ts) всегда передаёт инструменты пользователей.
+- Формат вывода `ask` не изменился: текст или `{ "text": "..." }`; при `debug`-логировании выводятся имена вызванных инструментов.
+- Добавлены и обновлены тесты: инструменты, цикл tool calling, `ChatService`, конфигурация и сквозные тесты CLI.
+- Обновлены README, `.env.example`, справка CLI.
+- `pnpm typecheck`, `pnpm test` — без ошибок, 160 тестов.
+
 ## 2026-11-28 — LangChain и CLI-запросы к LLM
 
 План: [`plans/03-llm-langchain-cli.md`](plans/03-llm-langchain-cli.md).

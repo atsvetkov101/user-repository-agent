@@ -8,6 +8,7 @@ import { createLlmClient } from '../llm/createLlmClient.js';
 import { XmlUserRepository } from '../repositories/xmlUserRepository.js';
 import { ChatService } from '../services/chatService.js';
 import { UserService } from '../services/userService.js';
+import { createUserTools, USER_TOOLS_SYSTEM_PROMPT } from '../services/userTools.js';
 import { EXIT_CODES } from './exitCodes.js';
 import type { ExitCode } from './exitCodes.js';
 import { buildUsage } from './usage.js';
@@ -194,15 +195,26 @@ async function dispatchAsk(args: readonly string[], deps: CommandDeps): Promise<
   }
 
   const system = parsed.flags.get('system')?.trim();
-  const service = new ChatService({ client: deps.createLlmClient() });
+  const service = new ChatService({
+    client: deps.createLlmClient(),
+    defaultSystemPrompt: USER_TOOLS_SYSTEM_PROMPT,
+  });
 
-  await runAsk({
+  const answer = await runAsk({
     service,
     write: deps.write,
     json: parsed.json,
     prompt,
     system: system === undefined || system.length === 0 ? undefined : system,
+    tools: createUserTools(deps.service),
   });
+
+  if (answer.toolInvocations.length > 0) {
+    deps.logger.debug('Вызовы инструментов LLM', {
+      tools: answer.toolInvocations.map((invocation) => invocation.tool),
+      failed: answer.toolInvocations.filter((invocation) => !invocation.ok).length,
+    });
+  }
 
   return EXIT_CODES.success;
 }
