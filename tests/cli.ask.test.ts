@@ -205,6 +205,64 @@ describe('CLI: ask', () => {
     expect(result.stderr).toContain('Ошибка авторизации');
   });
 
+  it('логирует успешный вызов инструмента в фиксированном формате', async () => {
+    const client: LlmToolClient = {
+      complete: async () => 'Ответ',
+      completeWithTools: async () => ({
+        text: 'Готово',
+        toolInvocations: [
+          {
+            tool: 'users_list',
+            input: {},
+            status: 'success',
+            data: '[{"name":"Иван"}]',
+            errors: [],
+          },
+        ],
+      }),
+    };
+
+    const result = await execute(['ask', 'Покажи'], {
+      client,
+      env: { APP_LOG_LEVEL: 'debug' },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Status: success');
+    expect(result.stdout).toContain('Action: users_list');
+    expect(result.stdout).toContain('Data: [{"name":"Иван"}]');
+    expect(result.stdout).not.toContain('Errors:');
+  });
+
+  it('логирует ошибку инструмента в фиксированном формате', async () => {
+    const client: LlmToolClient = {
+      complete: async () => 'Ответ',
+      completeWithTools: async () => ({
+        text: 'Не удалось',
+        toolInvocations: [
+          {
+            tool: 'users_show',
+            input: { id: 'missing' },
+            status: 'error',
+            data: '',
+            errors: ['Пользователь не найден'],
+          },
+        ],
+      }),
+    };
+
+    const result = await execute(['ask', 'Покажи'], {
+      client,
+      env: { APP_LOG_LEVEL: 'debug' },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Status: error');
+    expect(result.stdout).toContain('Action: users_show {"id":"missing"}');
+    expect(result.stdout).toContain('Data: —');
+    expect(result.stdout).toContain('Errors: Пользователь не найден');
+  });
+
   it('команды users работают без LLM-окружения', async () => {
     const result = await execute(['users', 'list']);
 

@@ -159,7 +159,15 @@ describe('LangChainLlmClient.completeWithTools', () => {
     );
 
     expect(answer.text).toBe('В репозитории один пользователь');
-    expect(answer.toolInvocations).toEqual([{ tool: 'users_list', input: {}, ok: true }]);
+    expect(answer.toolInvocations).toEqual([
+      {
+        tool: 'users_list',
+        input: {},
+        status: 'success',
+        data: JSON.stringify([{ id: '1', name: 'Иван' }]),
+        errors: [],
+      },
+    ]);
     expect(execute).toHaveBeenCalledTimes(1);
     expect(model.boundTools[0]?.[0]).toMatchObject({
       type: 'function',
@@ -208,7 +216,15 @@ describe('LangChainLlmClient.completeWithTools', () => {
 
     const answer = await client.completeWithTools([{ role: 'user', content: 'Покажи' }], [tool]);
 
-    expect(answer.toolInvocations).toEqual([{ tool: 'users_list', input: {}, ok: false }]);
+    expect(answer.toolInvocations).toEqual([
+      {
+        tool: 'users_list',
+        input: {},
+        status: 'error',
+        data: '',
+        errors: ['нет доступа'],
+      },
+    ]);
 
     const toolMessage = (model.conversations[1] ?? []).find(
       (message) => message instanceof ToolMessage,
@@ -231,7 +247,8 @@ describe('LangChainLlmClient.completeWithTools', () => {
       [createTool()],
     );
 
-    expect(answer.toolInvocations[0]?.ok).toBe(false);
+    expect(answer.toolInvocations[0]?.status).toBe('error');
+    expect(answer.toolInvocations[0]?.errors).toEqual(['Неизвестный инструмент unknown_tool']);
   });
 
   it('ограничивает количество шагов вызова инструментов', async () => {

@@ -7,6 +7,7 @@ import type {
   LlmTool,
   LlmToolClient,
   LlmToolInvocation,
+  LlmToolStatus,
 } from '../domain/llm.js';
 
 /** Вызов инструмента в ответе модели. */
@@ -140,7 +141,13 @@ export class LangChainLlmClient implements LlmToolClient {
 
       for (const [index, call] of toolCalls.entries()) {
         const result = await executeToolCall(tools, call);
-        toolInvocations.push({ tool: call.name, input: call.args, ok: result.ok });
+        toolInvocations.push({
+          tool: call.name,
+          input: call.args,
+          status: result.status,
+          data: result.data,
+          errors: result.errors,
+        });
 
         conversation.push(
           new ToolMessage({
@@ -157,21 +164,33 @@ export class LangChainLlmClient implements LlmToolClient {
   }
 }
 
+/** Результат выполнения одного вызова инструмента. */
+interface ToolCallResult {
+  /** Текст, который получает модель в ToolMessage. */
+  readonly content: string;
+  /** Результат инструмента; при ошибке — пустая строка. */
+  readonly data: string;
+  readonly status: LlmToolStatus;
+  readonly errors: readonly string[];
+}
+
 /** Выполняет один вызов инструмента, превращая ошибки в текст для модели. */
 async function executeToolCall(
   tools: readonly LlmTool[],
   call: LangChainToolCall,
-): Promise<{ readonly content: string; readonly ok: boolean }> {
+): Promise<ToolCallResult> {
   const tool = tools.find((candidate) => candidate.name === call.name);
   if (tool === undefined) {
-    return { content: `Ошибка: неизвестный инструмент ${call.name}`, ok: false };
+    const message = `Неизвестный инструмент ${call.name}`;
+    return { content: `Ошибка: ${message}`, data: '', status: 'error', errors: [message] };
   }
 
   try {
-    const result = await tool.execute(call.args);
-    return { content: serializeToolResult(result), ok: true };
+    const data = serializeToolResult(await tool.execute(call.args));
+    return { content: data, data, status: 'success', errors: [] };
   } catch (cause) {
-    return { content: `Ошибка: ${describeToolError(cause)}`, ok: false };
+    const message = describeToolError(cause);
+    return { content: `Ошибка: ${message}`, data: '', status: 'error', errors: [message] };
   }
 }
 

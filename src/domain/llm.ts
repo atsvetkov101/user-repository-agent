@@ -20,11 +20,19 @@ export interface LlmTool {
   execute(input: Readonly<Record<string, unknown>>): Promise<unknown> | unknown;
 }
 
+/** Статус выполнения вызова инструмента. */
+export type LlmToolStatus = 'success' | 'error';
+
 /** Зафиксированный вызов инструмента в рамках одного запроса. */
 export interface LlmToolInvocation {
   readonly tool: string;
   readonly input: Readonly<Record<string, unknown>>;
-  readonly ok: boolean;
+  /** Итоговый статус вызова. */
+  readonly status: LlmToolStatus;
+  /** Результат, переданный модели; при ошибке — пустая строка. */
+  readonly data: string;
+  /** Ошибки, возникшие при выполнении инструмента. */
+  readonly errors: readonly string[];
 }
 
 /** Ответ LLM вместе с историей вызовов инструментов. */

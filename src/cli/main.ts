@@ -12,6 +12,7 @@ import { createUserTools, USER_TOOLS_SYSTEM_PROMPT } from '../services/userTools
 import { EXIT_CODES } from './exitCodes.js';
 import type { ExitCode } from './exitCodes.js';
 import { buildUsage } from './usage.js';
+import { renderToolInvocationLog } from './render.js';
 import { runAsk } from './commands/ask.js';
 import { runUsersAdd } from './commands/usersAdd.js';
 import { runUsersList } from './commands/usersList.js';
@@ -209,11 +210,8 @@ async function dispatchAsk(args: readonly string[], deps: CommandDeps): Promise<
     tools: createUserTools(deps.service),
   });
 
-  if (answer.toolInvocations.length > 0) {
-    deps.logger.debug('Вызовы инструментов LLM', {
-      tools: answer.toolInvocations.map((invocation) => invocation.tool),
-      failed: answer.toolInvocations.filter((invocation) => !invocation.ok).length,
-    });
+  for (const invocation of answer.toolInvocations) {
+    deps.logger.debug(renderToolInvocationLog(invocation));
   }
 
   return EXIT_CODES.success;
