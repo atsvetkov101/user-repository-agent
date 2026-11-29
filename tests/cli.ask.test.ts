@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { run } from '../src/cli/main.js';
 import { LlmError } from '../src/core/errors.js';
-import type { LlmClient, LlmMessage } from '../src/domain/llm.js';
+import type { LlmMessage, LlmTool, LlmToolClient } from '../src/domain/llm.js';
 
 interface ExecutionResult {
   readonly code: number;
@@ -14,7 +14,7 @@ interface ExecutionResult {
 
 interface ExecuteOptions {
   readonly env?: NodeJS.ProcessEnv;
-  readonly client?: LlmClient;
+  readonly client?: LlmToolClient;
   readonly readStdin?: () => Promise<string>;
 }
 
@@ -50,26 +50,51 @@ async function execute(
 }
 
 interface RecordingClient {
-  readonly client: LlmClient;
+  readonly client: LlmToolClient;
   readonly messages: LlmMessage[][];
+  readonly tools: (readonly LlmTool[])[];
 }
 
 function createRecordingClient(response = 'Ответ LLM'): RecordingClient {
   const messages: LlmMessage[][] = [];
-  const client: LlmClient = {
+  const tools: (readonly LlmTool[])[] = [];
+  const client: LlmToolClient = {
     complete: async (incoming) => {
       messages.push([...incoming]);
       return response;
     },
+    completeWithTools: async (incoming, incomingTools) => {
+      messages.push([...incoming]);
+      tools.push([...incomingTools]);
+      return { text: response, toolInvocations: [] };
+    },
   };
 
-  return { client, messages };
+  return { client, messages, tools };
+}
+
+function createStaticClient(response: string): LlmToolClient {
+  return {
+    complete: async () => response,
+    completeWithTools: async () => ({ text: response, toolInvocations: [] }),
+  };
+}
+
+function createFailingClient(error: Error): LlmToolClient {
+  return {
+    complete: async () => {
+      throw error;
+    },
+    completeWithTools: async () => {
+      throw error;
+    },
+  };
 }
 
 describe('CLI: ask', () => {
   it('печатает ответ LLM', async () => {
     const result = await execute(['ask', 'Привет'], {
-      client: { complete: async () => 'Ответ LLM' },
+      client: createStaticClient('Ответ LLM'),
     });
 
     expect(result.code).toBe(0);
@@ -79,7 +104,7 @@ describe('CLI: ask', () => {
 
   it('печатает ответ в формате JSON', async () => {
     const result = await execute(['ask', 'Привет', '--json'], {
-      client: { complete: async () => 'Ответ' },
+      client: createStaticClient('Ответ'),
     });
 
     expect(result.code).toBe(0);
@@ -99,6 +124,35 @@ describe('CLI: ask', () => {
     ]);
   });
 
+  it('передаёт инструменты users list/add/show в LLM', async () => {
+    const { client, tools } = createRecordingClient('Готово');
+    const result = await execute(['ask', 'Покажи пользователей'], { client });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe('Готово');
+    expect(tools[0]?.map((tool) => tool.name)).toEqual(['users_list', 'users_add', 'users_show']);
+  });
+
+  it('позволяет LLM добавить пользователя через инструмент', async () => {
+    let createdName: unknown;
+    const client: LlmToolClient = {
+      complete: async () => 'Ответ',
+      completeWithTools: async (_messages, tools) => {
+        const addTool = tools.find((tool) => tool.name === 'users_add');
+        const created = await addTool?.execute({ name: 'Иван', email: 'ivan@example.com' });
+        createdName = (created as { name?: string } | undefined)?.name;
+
+        return { text: 'Пользователь добавлен', toolInvocations: [] };
+      },
+    };
+
+    const result = await execute(['ask', 'Добавь пользователя'], { client });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe('Пользователь добавлен');
+    expect(createdName).toBe('Иван');
+  });
+
   it('читает промт из stdin', async () => {
     const { client, messages } = createRecordingClient('Из stdin');
     const result = await execute(['ask'], {
@@ -108,7 +162,7 @@ describe('CLI: ask', () => {
 
     expect(result.code).toBe(0);
     expect(result.stdout).toBe('Из stdin');
-    expect(messages[0]).toEqual([{ role: 'user', content: 'Вопрос из stdin' }]);
+    expect(messages[0]?.at(-1)).toEqual({ role: 'user', content: 'Вопрос из stdin' });
   });
 
   it('поддерживает терминатор --', async () => {
@@ -116,7 +170,7 @@ describe('CLI: ask', () => {
     const result = await execute(['ask', '--', '--не-флаг'], { client });
 
     expect(result.code).toBe(0);
-    expect(messages[0]).toEqual([{ role: 'user', content: '--не-флаг' }]);
+    expect(messages[0]?.at(-1)).toEqual({ role: 'user', content: '--не-флаг' });
   });
 
   it('возвращает код 2 для пустого промта', async () => {
@@ -128,7 +182,7 @@ describe('CLI: ask', () => {
 
   it('возвращает код 2 для неизвестного флага', async () => {
     const result = await execute(['ask', 'Привет', '--foo'], {
-      client: { complete: async () => 'Ответ' },
+      client: createStaticClient('Ответ'),
     });
 
     expect(result.code).toBe(2);
@@ -144,15 +198,69 @@ describe('CLI: ask', () => {
 
   it('возвращает код 1 при ошибке провайдера', async () => {
     const result = await execute(['ask', 'Привет'], {
-      client: {
-        complete: async () => {
-          throw new LlmError('Ошибка авторизации LLM-провайдера');
-        },
-      },
+      client: createFailingClient(new LlmError('Ошибка авторизации LLM-провайдера')),
     });
 
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('Ошибка авторизации');
+  });
+
+  it('логирует успешный вызов инструмента в фиксированном формате', async () => {
+    const client: LlmToolClient = {
+      complete: async () => 'Ответ',
+      completeWithTools: async () => ({
+        text: 'Готово',
+        toolInvocations: [
+          {
+            tool: 'users_list',
+            input: {},
+            status: 'success',
+            data: '[{"name":"Иван"}]',
+            errors: [],
+          },
+        ],
+      }),
+    };
+
+    const result = await execute(['ask', 'Покажи'], {
+      client,
+      env: { APP_LOG_LEVEL: 'debug' },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Status: success');
+    expect(result.stdout).toContain('Action: users_list');
+    expect(result.stdout).toContain('Data: [{"name":"Иван"}]');
+    expect(result.stdout).not.toContain('Errors:');
+  });
+
+  it('логирует ошибку инструмента в фиксированном формате', async () => {
+    const client: LlmToolClient = {
+      complete: async () => 'Ответ',
+      completeWithTools: async () => ({
+        text: 'Не удалось',
+        toolInvocations: [
+          {
+            tool: 'users_show',
+            input: { id: 'missing' },
+            status: 'error',
+            data: '',
+            errors: ['Пользователь не найден'],
+          },
+        ],
+      }),
+    };
+
+    const result = await execute(['ask', 'Покажи'], {
+      client,
+      env: { APP_LOG_LEVEL: 'debug' },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('Status: error');
+    expect(result.stdout).toContain('Action: users_show {"id":"missing"}');
+    expect(result.stdout).toContain('Data: —');
+    expect(result.stdout).toContain('Errors: Пользователь не найден');
   });
 
   it('команды users работают без LLM-окружения', async () => {

@@ -1,8 +1,9 @@
 import { ChatOpenAI } from '@langchain/openai';
 import { ConfigError } from '../core/errors.js';
 import type { LlmConfig } from '../config/types.js';
-import type { LlmClient } from '../domain/llm.js';
+import type { LlmToolClient } from '../domain/llm.js';
 import { LangChainLlmClient } from './langChainLlmClient.js';
+import type { ChatModelPort } from './langChainLlmClient.js';
 
 /** Настройки, передаваемые в ChatOpenAI. */
 export interface ChatOpenAiSettings {
@@ -16,7 +17,7 @@ export interface ChatOpenAiSettings {
 }
 
 /** Создаёт LLM-клиент по конфигурации, проверяя наличие API-ключа. */
-export function createLlmClient(llm: LlmConfig, requestTimeoutMs: number): LlmClient {
+export function createLlmClient(llm: LlmConfig, requestTimeoutMs: number): LlmToolClient {
   const apiKey = llm.apiKey;
   if (apiKey === undefined || apiKey.trim().length === 0) {
     throw new ConfigError('Не задан APP_LLM_API_KEY для выполнения запроса к LLM', {
@@ -28,8 +29,15 @@ export function createLlmClient(llm: LlmConfig, requestTimeoutMs: number): LlmCl
     case 'openai': {
       const settings = buildChatOpenAiSettings(llm, apiKey, requestTimeoutMs);
       const model = new ChatOpenAI(settings);
+      const port: ChatModelPort = {
+        invoke: (messages) => model.invoke(messages),
+        bindTools: (tools) => {
+          const bound = model.bindTools([...tools]);
+          return { invoke: (messages) => bound.invoke(messages) };
+        },
+      };
 
-      return new LangChainLlmClient({ invoke: (messages) => model.invoke(messages) });
+      return new LangChainLlmClient(port, { maxToolSteps: llm.maxToolSteps });
     }
 
     default:

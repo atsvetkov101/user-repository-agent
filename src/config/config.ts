@@ -11,6 +11,7 @@ export const DEFAULT_USERS_FILE = 'data/users.xml';
 export const DEFAULT_LLM_PROVIDER: LlmProvider = 'openai';
 export const DEFAULT_LLM_MODEL = 'gpt-4o-mini';
 export const DEFAULT_LLM_TEMPERATURE = 0.2;
+export const DEFAULT_LLM_MAX_TOOL_STEPS = 4;
 
 const LOG_LEVELS: readonly LogLevel[] = ['debug', 'info', 'warn', 'error'];
 const LOG_FORMATS: readonly LogFormat[] = ['text', 'json'];
@@ -95,6 +96,7 @@ function parseLlmConfig(env: NodeJS.ProcessEnv): LlmConfig {
     provider: parseLlmProvider(env.APP_LLM_PROVIDER),
     model: parseLlmModel(env.APP_LLM_MODEL),
     temperature: parseLlmTemperature(env.APP_LLM_TEMPERATURE),
+    maxToolSteps: parseLlmMaxToolSteps(env.APP_LLM_MAX_TOOL_STEPS),
     ...(apiKey === undefined ? {} : { apiKey }),
     ...(baseUrl === undefined ? {} : { baseUrl }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
@@ -167,6 +169,24 @@ function parseLlmTemperature(value: string | undefined): number {
     throw new ConfigError('Температура LLM должна быть числом от 0 до 2', {
       context: { variable: 'APP_LLM_TEMPERATURE', value },
     });
+  }
+
+  return parsed;
+}
+
+function parseLlmMaxToolSteps(value: string | undefined): number {
+  if (isBlank(value)) {
+    return DEFAULT_LLM_MAX_TOOL_STEPS;
+  }
+
+  const parsed = Number(value.trim());
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new ConfigError(
+      'Количество шагов вызова инструментов должно быть целым числом больше нуля',
+      {
+        context: { variable: 'APP_LLM_MAX_TOOL_STEPS', value },
+      },
+    );
   }
 
   return parsed;

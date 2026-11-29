@@ -1,5 +1,49 @@
 # Журнал работ
 
+## 2026-11-29 — раздел «Все промпты» в REPORT.md
+
+- В конец [`REPORT.md`](REPORT.md) добавлен раздел 8 «Все промпты» — полная копия журнала [`PROMTS.md`](PROMTS.md) с сохранением обратного хронологического порядка.
+- [`PROMTS.md`](PROMTS.md) оставлен рабочим журналом (требование AGENTS.md) и дополнен записью о текущем промте.
+
+## 2026-11-29 — проверочные вопросы с реальным провайдером
+
+- В [`REPORT.md`](REPORT.md) добавлен раздел 4.5 с пятью проверочными запросами через `corepack pnpm run ask`.
+- Для каждого запроса зафиксированы текст запроса, ответ модели и фрагмент лога: `users_list` (success), `users_add` (error — дубликат email), отсутствие вызова инструмента и последовательность `users_list` → `users_show`.
+- Прогон выполнен с реальным LLM-провайдером из `.env` и `APP_LOG_LEVEL=debug`.
+
+## 2026-11-29 — фиксированный формат ответа LLM с инструментами
+
+План: [`plans/05-llm-tool-response-format.md`](plans/05-llm-tool-response-format.md).
+
+- В [`LlmToolInvocation`](src/domain/llm.ts:27) поле `ok` заменено на `status: 'success' | 'error'`; добавлены `data` (результат инструмента) и `errors` (ошибки выполнения).
+- [`executeToolCall()`](src/llm/langChainLlmClient.ts:178) возвращает `content`, `data`, `status`, `errors`; ошибки инструмента попадают и в `ToolMessage` для модели, и в `errors` записи вызова.
+- В [`renderToolInvocationLog()`](src/cli/render.ts:42) реализован фиксированный формат лога: `Status`, `Action`, `Data`, `Errors` (последняя строка — только при ошибке).
+- [`src/cli/main.ts`](src/cli/main.ts:213) логирует каждый вызов инструмента отдельной записью на уровне `debug`.
+- Обновлены тесты: [`tests/langChainLlmClient.test.ts`](tests/langChainLlmClient.test.ts), [`tests/cli.ask.test.ts`](tests/cli.ask.test.ts); добавлен [`tests/render.test.ts`](tests/render.test.ts).
+- Обновлены README (добавлен раздел «Контракт ответа инструмента» с таблицей полей `LlmToolInvocation` и примерами логов) и REPORT.md (примеры вывода с новым форматом).
+- `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test` — без ошибок, 166 тестов.
+
+## 2026-11-29 — черновик REPORT.md
+
+- Создан [`REPORT.md`](REPORT.md): используемая LLM и её настройка, выбранное API и поддерживаемые операции, команды запуска, 5 тестовых запросов с результатами, системный промпт и пользовательские шаблоны.
+- Добавлен офлайн-стенд [`scripts/llmDemo.mjs`](scripts/llmDemo.mjs): локальный OpenAI-совместимый сервер с tool calling и прогон пяти запросов через собранный CLI без реального API-ключа.
+- Прогон стенда зафиксирован в отчёте (коды выхода `0`, вызовы `users_list`, `users_add`, `users_show`, сохранение данных в XML).
+- `pnpm build` — без ошибок; прогон `node scripts/llmDemo.mjs` — успешный.
+
+## 2026-11-28 — инструменты users list/add/show для LLM
+
+План: [`plans/04-llm-user-tools.md`](plans/04-llm-user-tools.md).
+
+- Доменный порт [`src/domain/llm.ts`](src/domain/llm.ts) расширен: `LlmTool`, `LlmToolInvocation`, `LlmAnswer`, `LlmToolClient`.
+- Добавлены инструменты [`src/services/userTools.ts`](src/services/userTools.ts) поверх `UserService`: `users_list`, `users_add`, `users_show`, а также системный промт по умолчанию.
+- В [`src/llm/langChainLlmClient.ts`](src/llm/langChainLlmClient.ts) реализован цикл tool calling через `bindTools`, `tool_calls` и `ToolMessage`; ошибки инструментов возвращаются модели как текст.
+- Конфигурация расширена переменной `APP_LLM_MAX_TOOL_STEPS` (дефолт `4`), значение передаётся в адаптер через [`src/llm/createLlmClient.ts`](src/llm/createLlmClient.ts).
+- В [`src/services/chatService.ts`](src/services/chatService.ts) добавлен метод `askWithTools`; команда `ask` в [`src/cli/main.ts`](src/cli/main.ts) всегда передаёт инструменты пользователей.
+- Формат вывода `ask` не изменился: текст или `{ "text": "..." }`; при `debug`-логировании выводятся имена вызванных инструментов.
+- Добавлены и обновлены тесты: инструменты, цикл tool calling, `ChatService`, конфигурация и сквозные тесты CLI.
+- Обновлены README, `.env.example`, справка CLI.
+- `pnpm typecheck`, `pnpm test` — без ошибок, 160 тестов.
+
 ## 2026-11-28 — LangChain и CLI-запросы к LLM
 
 План: [`plans/03-llm-langchain-cli.md`](plans/03-llm-langchain-cli.md).

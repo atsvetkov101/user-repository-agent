@@ -8,9 +8,11 @@ import { createLlmClient } from '../llm/createLlmClient.js';
 import { XmlUserRepository } from '../repositories/xmlUserRepository.js';
 import { ChatService } from '../services/chatService.js';
 import { UserService } from '../services/userService.js';
+import { createUserTools, USER_TOOLS_SYSTEM_PROMPT } from '../services/userTools.js';
 import { EXIT_CODES } from './exitCodes.js';
 import type { ExitCode } from './exitCodes.js';
 import { buildUsage } from './usage.js';
+import { renderToolInvocationLog } from './render.js';
 import { runAsk } from './commands/ask.js';
 import { runUsersAdd } from './commands/usersAdd.js';
 import { runUsersList } from './commands/usersList.js';
@@ -194,15 +196,23 @@ async function dispatchAsk(args: readonly string[], deps: CommandDeps): Promise<
   }
 
   const system = parsed.flags.get('system')?.trim();
-  const service = new ChatService({ client: deps.createLlmClient() });
+  const service = new ChatService({
+    client: deps.createLlmClient(),
+    defaultSystemPrompt: USER_TOOLS_SYSTEM_PROMPT,
+  });
 
-  await runAsk({
+  const answer = await runAsk({
     service,
     write: deps.write,
     json: parsed.json,
     prompt,
     system: system === undefined || system.length === 0 ? undefined : system,
+    tools: createUserTools(deps.service),
   });
+
+  for (const invocation of answer.toolInvocations) {
+    deps.logger.debug(renderToolInvocationLog(invocation));
+  }
 
   return EXIT_CODES.success;
 }

@@ -15,7 +15,7 @@ export function buildUsage(version: string): string {
     '  users list          Показать список пользователей',
     '  users add           Добавить пользователя',
     '  users show          Показать информацию о пользователе',
-    '  ask                 Отправить текстовый запрос к LLM',
+    '  ask                 Отправить запрос к LLM с инструментами users list/add/show',
     '',
     'Флаги:',
     '  --json              Вывести результат в формате JSON',
@@ -24,6 +24,6 @@ export function buildUsage(version: string): string {
     'Переменные окружения:',
     '  APP_LOG_LEVEL, APP_LOG_FORMAT, APP_WORKSPACE_ROOT, APP_REQUEST_TIMEOUT_MS, APP_SEED_USERS,',
     '  APP_USERS_FILE, APP_LLM_PROVIDER, APP_LLM_MODEL, APP_LLM_API_KEY, APP_LLM_BASE_URL,',
-    '  APP_LLM_TEMPERATURE, APP_LLM_MAX_TOKENS',
+    '  APP_LLM_TEMPERATURE, APP_LLM_MAX_TOKENS, APP_LLM_MAX_TOOL_STEPS',
   ].join('\n');
 }

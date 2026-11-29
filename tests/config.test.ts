@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_LLM_MAX_TOOL_STEPS,
   DEFAULT_LLM_MODEL,
   DEFAULT_LLM_PROVIDER,
   DEFAULT_LLM_TEMPERATURE,
@@ -26,6 +27,7 @@ describe('loadConfig', () => {
       provider: DEFAULT_LLM_PROVIDER,
       model: DEFAULT_LLM_MODEL,
       temperature: DEFAULT_LLM_TEMPERATURE,
+      maxToolSteps: DEFAULT_LLM_MAX_TOOL_STEPS,
     });
   });
 
@@ -106,6 +108,7 @@ describe('loadConfig', () => {
       APP_LLM_BASE_URL: 'https://example.com/v1',
       APP_LLM_TEMPERATURE: '0.5',
       APP_LLM_MAX_TOKENS: '1024',
+      APP_LLM_MAX_TOOL_STEPS: '6',
     });
 
     expect(config.llm).toEqual({
@@ -115,6 +118,7 @@ describe('loadConfig', () => {
       baseUrl: 'https://example.com/v1',
       temperature: 0.5,
       maxTokens: 1024,
+      maxToolSteps: 6,
     });
   });
 
@@ -150,6 +154,13 @@ describe('loadConfig', () => {
     'бросает ConfigError при некорректном лимите токенов %s',
     (value) => {
       expect(() => loadConfig({ APP_LLM_MAX_TOKENS: value })).toThrow(ConfigError);
+    },
+  );
+
+  it.each(['0', '-1', '1.5', 'abc'])(
+    'бросает ConfigError при некорректном количестве шагов инструментов %s',
+    (value) => {
+      expect(() => loadConfig({ APP_LLM_MAX_TOOL_STEPS: value })).toThrow(ConfigError);
     },
   );
 

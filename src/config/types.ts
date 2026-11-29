@@ -15,6 +15,8 @@ export interface LlmConfig {
   readonly baseUrl?: string;
   readonly temperature: number;
   readonly maxTokens?: number;
+  /** Максимум шагов цикла вызова инструментов. */
+  readonly maxToolSteps: number;
 }
 
 /** Пользователь, загружаемый в in-memory репозиторий при старте. */
